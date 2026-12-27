@@ -13,13 +13,12 @@
   const nombreEstado = new Map(ESTADOS);
   const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-  const gratisEs = l => l.libre?.idioma === 'es';
   const autorAnio = l => esc(l.autor) + (l.anio ? `, <span class="num">${l.anio}</span>` : '');
 
   // Sin acentos ni mayúsculas: "analisis tecnico" encuentra "Análisis Técnico".
   const normal = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const indice = new Map(libros.map(l => [l.id, normal(
-    [l.titulo, l.original, l.autor, l.anio || '', l.dificultad, gratisEs(l) ? 'gratis español' : '', ...l.claves, ...l.categorias.map(c => nombreCat.get(c))].join(' '))]));
+    [l.titulo, l.original, l.autor, l.anio || '', l.dificultad, ...l.claves, ...l.categorias.map(c => nombreCat.get(c))].join(' '))]));
 
   /* ---------- Almacenamiento local ---------- */
   const CLAVE = 'biblioteca-trader:v1';
@@ -61,7 +60,7 @@
   }
 
   /* ---------- Estado de la vista y rutas (#/...) ---------- */
-  const filtros = { q: '', cats: new Set(), niveles: new Set(), gratis: false, orden: 'gratis' };
+  const filtros = { q: '', cats: new Set(), niveles: new Set(), orden: 'titulo' };
   let vista = 'catalogo', abierto = null, modo = null, verDescarga = false;
   const hashDe = v => v === 'catalogo' ? '#/' : `#/${v}`;
 
@@ -100,7 +99,7 @@
       ${e ? `<span class="estado e-${e}">${nombreEstado.get(e)}</span>` : ''}
       <h3><a href="#/libro/${l.id}" data-k="libro-${l.id}">${esc(l.titulo)}</a></h3>
       <p class="autor">${autorAnio(l)}</p>
-      <p class="meta"><span class="cat">${esc(nombreCat.get(l.categorias[0]))}</span>${nivel(l.dificultad)}${gratisEs(l) ? '<span class="gratis">Gratis en español</span>' : ''}</p>
+      <p class="meta"><span class="cat">${esc(nombreCat.get(l.categorias[0]))}</span>${nivel(l.dificultad)}</p>
     </li>`;
   };
 
@@ -109,12 +108,10 @@
   function coincide(l, omitir) {
     const texto = indice.get(l.id);
     return palabras().every(p => texto.includes(p))
-      && (omitir === 'gratis' || !filtros.gratis || gratisEs(l))
       && (omitir === 'cats' || !filtros.cats.size || l.categorias.some(c => filtros.cats.has(c)))
       && (omitir === 'niveles' || !filtros.niveles.size || filtros.niveles.has(l.dificultad));
   }
   const ordenes = {
-    gratis: ['Gratis primero', (a, b) => gratisEs(b) - gratisEs(a) || a.titulo.localeCompare(b.titulo, 'es')],
     titulo: ['Título', (a, b) => a.titulo.localeCompare(b.titulo, 'es')],
     dificultad: ['Dificultad', (a, b) => NIVELES.indexOf(a.dificultad) - NIVELES.indexOf(b.dificultad) || a.titulo.localeCompare(b.titulo, 'es')],
     recientes: ['Más recientes', (a, b) => (b.anio ?? -Infinity) - (a.anio ?? -Infinity) || 0],
@@ -126,12 +123,10 @@
     const opcion = (tipo, id, nombre, n) => `<button class="opcion" data-filtro="${tipo}" data-valor="${id}" data-k="f-${id}" aria-pressed="${filtros[tipo].has(id)}">
       <span>${esc(nombre)}</span><span class="num">${n}</span></button>`;
     const sinCat = libros.filter(l => coincide(l, 'cats')), sinNivel = libros.filter(l => coincide(l, 'niveles'));
-    const activos = filtros.cats.size + filtros.niveles.size + filtros.gratis + (filtros.q.trim() ? 1 : 0);
+    const activos = filtros.cats.size + filtros.niveles.size + (filtros.q.trim() ? 1 : 0);
 
     return `<div class="catalogo">
       <aside class="filtros" aria-label="Filtros">
-        <button class="opcion solo-gratis" data-gratis data-k="gratis" aria-pressed="${filtros.gratis}">
-          <span>Gratis en español</span><span class="num">${libros.filter(l => coincide(l, 'gratis') && gratisEs(l)).length}</span></button>
         <h2 id="t-cat">Categoría</h2>
         <div class="grupo" role="group" aria-labelledby="t-cat">
           ${categorias.map(c => opcion('cats', c.id, c.nombre, sinCat.filter(l => l.categorias.includes(c.id)).length)).join('')}
@@ -143,7 +138,7 @@
       </aside>
       <section aria-labelledby="t-lista">
         <div class="cabecera">
-          <h1 id="t-lista" aria-live="polite">${activos ? plural(lista.length, 'libro encontrado', 'libros encontrados') : plural(lista.length, 'libro', 'libros') + ' sobre mercados'}</h1>
+          <h1 id="t-lista" aria-live="polite">${activos ? plural(lista.length, 'libro encontrado', 'libros encontrados') : plural(lista.length, 'libro', 'libros') + ' gratis y en español'}</h1>
           ${activos ? '<button class="enlace" data-limpiar data-k="limpiar">Quitar filtros</button>' : ''}
           <label class="orden">Ordenar por
             <select id="orden" data-k="orden">${Object.entries(ordenes).map(([k, [n]]) => `<option value="${k}"${k === filtros.orden ? ' selected' : ''}>${n}</option>`).join('')}</select>
@@ -211,27 +206,10 @@
   /* ---------- Ficha y resumen ---------- */
   const cerrar = '<button class="cerrar" data-cerrar data-k="cerrar" aria-label="Cerrar"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>';
 
-  // Obras gratuitas en español del mismo tema: primero las que comparten categoría principal.
-  const alternativas = l => libros
-    .filter(x => gratisEs(x) && x.id !== l.id && x.categorias.some(c => l.categorias.includes(c)))
-    .sort((a, b) => (b.categorias[0] === l.categorias[0]) - (a.categorias[0] === l.categorias[0]))
-    .slice(0, 3);
-
-  function htmlDescarga(l) {
-    const q = encodeURIComponent(`${l.titulo} ${l.autor}`);
-    const ext = (url, t) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${t}<span class="solo-lector"> (se abre en otra pestaña)</span></a>`;
-    const otras = alternativas(l);
-    return `<div class="descarga" id="descarga">
-      ${l.libre ? `<p><strong>Gratis en ${gratisEs(l) ? 'español' : 'inglés'}</strong> (${esc(l.libre.formatos)}). ${esc(l.libre.nota)}</p>
-        <p>${ext(l.libre.url, gratisEs(l) ? 'Abrir el libro en español' : 'Abrir el libro en inglés')}</p>` : ''}
-      ${gratisEs(l) ? '' : `
-        ${otras.length ? `<p><strong>Gratis y en español sobre este tema:</strong></p>
-        <ul>${otras.map(x => `<li><a href="#/libro/${x.id}">${esc(x.titulo)}</a>, ${esc(x.autor)}</li>`).join('')}</ul>` : ''}
-        <p>La edición en español de este libro tiene derechos de autor y suele ser de pago. Búscala en
-        ${ext(`https://www.google.com/search?tbm=bks&lr=lang_es&q=${q}`, 'Google Books')} o en
-        ${ext(`https://search.worldcat.org/search?q=${q}`, 'bibliotecas (WorldCat)')}, donde el préstamo es gratis.</p>`}
+  const htmlDescarga = l => `<div class="descarga" id="descarga">
+      <p><strong>Gratis y en español</strong> (${esc(l.libre.formatos)}). ${esc(l.libre.nota)}</p>
+      <p><a href="${esc(l.libre.url)}" target="_blank" rel="noopener noreferrer">Abrir el libro<span class="solo-lector"> (se abre en otra pestaña)</span></a></p>
     </div>`;
-  }
 
   function htmlFicha(l) {
     const e = guardado.estados[l.id], fav = esFav(l.id);
@@ -240,11 +218,11 @@
       <div class="lado">${portada(l)}</div>
       <div class="cuerpo">
         <h2 id="ficha-titulo" tabindex="-1">${esc(l.titulo)}</h2>
-        <p class="autor">${autorAnio(l)}${l.original !== l.titulo ? `<br><i lang="en">${esc(l.original)}</i>` : ''}</p>
-        <p class="meta">${l.categorias.map(c => `<span class="cat">${esc(nombreCat.get(c))}</span>`).join('')}${nivel(l.dificultad)}${gratisEs(l) ? '<span class="gratis">Gratis en español</span>' : ''}</p>
+        <p class="autor">${autorAnio(l)}${l.original !== l.titulo ? `<br><i>${esc(l.original)}</i>` : ''}</p>
+        <p class="meta">${l.categorias.map(c => `<span class="cat">${esc(nombreCat.get(c))}</span>`).join('')}${nivel(l.dificultad)}</p>
         <div class="acciones">
           <a class="boton primario" href="#/resumen/${l.id}" data-k="resumen">Leer resumen</a>
-          <button class="boton" data-descarga data-k="descarga" aria-expanded="${verDescarga}">${gratisEs(l) ? 'Descargar gratis' : l.libre ? 'Descargar en inglés' : 'Dónde conseguirlo'}</button>
+          <button class="boton" data-descarga data-k="descarga" aria-expanded="${verDescarga}">Descargar gratis</button>
           <button class="boton favorito" data-fav="${l.id}" data-k="fav" aria-pressed="${fav}">${corazon}${fav ? 'En favoritos' : 'Guardar en favoritos'}</button>
         </div>
         ${verDescarga ? htmlDescarga(l) : ''}
@@ -315,8 +293,7 @@
       s.has(d.valor) ? s.delete(d.valor) : s.add(d.valor);
       pintar();
     }
-    else if ('gratis' in d) { filtros.gratis = !filtros.gratis; pintar(); }
-    else if ('limpiar' in d) { filtros.q = inputQ.value = ''; filtros.cats.clear(); filtros.niveles.clear(); filtros.gratis = false; pintar(); main.focus({ preventScroll: true }); }
+    else if ('limpiar' in d) { filtros.q = inputQ.value = ''; filtros.cats.clear(); filtros.niveles.clear(); pintar(); main.focus({ preventScroll: true }); }
     else if ('cerrar' in d) cerrarFicha();
     else if ('descarga' in d) { verDescarga = !verDescarga; pintar(); }
     else if ('imprimir' in d) print();
