@@ -79,7 +79,7 @@
       ficha.scrollTop = 0;
       $('#ficha-titulo').focus({ preventScroll: true });
     }
-    document.title = (abierto ? porId.get(abierto).titulo + ' · ' : '') + 'Biblioteca del Trader';
+    document.title = (abierto ? porId.get(abierto).titulo + ' · ' : '') + 'Fábrica de Traders - Biblioteca';
   }
   const cerrarFicha = () => location.replace(hashDe(vista));
 
